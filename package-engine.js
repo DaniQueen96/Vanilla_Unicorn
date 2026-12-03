@@ -71,12 +71,12 @@
     return [...new Set(found)];
   }
   function quote(draft, rawSettings = {}) {
-    const s = { ...defaults, ...rawSettings }, lines = [], missing = [], costMissing = [], pending = [];
+    const s = { ...defaults, ...rawSettings }, lines = [], missing = [], costMissing = [], deferredCosts = [], pending = [];
     const services = draft.services || {};
-    function add(name, price, cost, category, quantity = 1) {
+    function add(name, price, cost, category, quantity = 1, deferred = false) {
       if (!Number.isInteger(Number(quantity)) || Number(quantity) < 1) { missing.push(name + ' quantity'); return; }
       if (!amount(price)) missing.push(name);
-      if (!amount(cost)) costMissing.push(name);
+      if (!amount(cost)) (deferred ? deferredCosts : costMissing).push(name);
       lines.push({ name, price: amount(price) ? Number(price) : null, cost: amount(cost) ? Number(cost) : null, quantity: Number(quantity), category });
     }
     for (const [key, v] of Object.entries(services)) {
@@ -101,7 +101,7 @@
         const count = v.space === 'booths' ? Number(!!v.booth1) + Number(!!v.booth2) : 1;
         if (!count) missing.push('Choose a VIP booth');
         else add(v.space === 'venue' ? 'Exclusive whole venue — premium room and both booths included' : v.space === 'booths' ? 'Exclusive VIP booth reservation' : 'Exclusive premium room hire', fee, Number(v.expenses || 0) / count, 'hire', count);
-        if (v.bar === 'tab') add('Organiser prepaid bar allowance', v.tabLimit, v.tabCost, 'tab');
+        if (v.bar === 'tab') add('Organiser prepaid bar allowance', v.tabLimit, null, 'tab', 1, true);
       }
       for (const item of draft.items || []) if (item.service === key && Number(item.quantity) > 0) { add(item.name, item.price, item.cost, item.category, item.quantity); lines.at(-1).service = key; }
     }
@@ -111,7 +111,7 @@
     }
     const subtotal = round(lines.reduce((n, l) => n + (l.price || 0) * l.quantity, 0));
     const costs = round(lines.reduce((n, l) => n + (l.cost || 0) * l.quantity, 0));
-    const complete = !missing.length, costComplete = !costMissing.length;
+    const complete = !missing.length, costComplete = !costMissing.length && !deferredCosts.length;
     const categories = new Set(lines.filter(l => l.price > 0 && !['hire', 'journey', 'delivery', 'tab'].includes(l.category)).map(l => l.category));
     const serviceCount = Object.values(services).filter(v => v.enabled).length;
     const extrasCount = categories.size + Math.max(0, serviceCount - 1);
@@ -136,7 +136,7 @@
     const total = round(subtotal - saving), profit = complete && costComplete ? round(total - costs) : null;
     const payment = draft.payment || {}, paid = Math.max(0, Number(payment.paid) || 0), refund = Math.max(0, Number(payment.refund) || 0);
     const deposit = payment.mode === 'deposit' ? round(Math.min(total, payment.depositType === 'percent' ? total * Math.min(100, Number(payment.deposit) || 0) / 100 : Number(payment.deposit) || 0)) : total;
-    return { includedItems: useIncluded && saving > 0 ? includedItems : [], lines, subtotal, costs, complete, costComplete, missing, costMissing, pending, saving, total, profit, minimum, offer: saving ? useIncluded ? includedCount + ' drinks included in package' : 'Automatic bundle / bulk saving' : 'Standard pricing', balance: round(Math.max(0, total - paid + refund)), paid, refund, deposit, damageDeposit: Math.max(0, Number(payment.damageDeposit) || 0), approved: !!s.approved, shortfall: complete && costComplete ? round(Math.max(0, minimum - total)) : null };
+    return { includedItems: useIncluded && saving > 0 ? includedItems : [], lines, subtotal, costs, complete, costComplete, missing, costMissing, deferredCosts, pending, saving, total, profit, minimum, offer: saving ? useIncluded ? includedCount + ' drinks included in package' : 'Automatic bundle / bulk saving' : 'Standard pricing', balance: round(Math.max(0, total - paid + refund)), paid, refund, deposit, damageDeposit: Math.max(0, Number(payment.damageDeposit) || 0), approved: !!s.approved, shortfall: complete && costComplete ? round(Math.max(0, minimum - total)) : null };
   }
   const api = { round, amount, normalise, defaults, pricingSettings, unitCost, wallTime, formatTime, intervals, conflicts, quote };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
