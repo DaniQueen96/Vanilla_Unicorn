@@ -4,7 +4,12 @@
   const round = n => Math.round((n + Number.EPSILON) * 100) / 100;
   const amount = n => n !== '' && n != null && Number.isFinite(Number(n)) && Number(n) >= 0;
   const normalise = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\(n\/a\)/g, '').replace(/[^a-z0-9]/g, '');
-  const defaults = { approved: false, truckPurchase: null, limoPurchase: null, truck: 1500, limo: 2000, premium: null, booth: null, venue: null, fuel: 100, delivery: null, returnJourney: 0, extraStop: 0, smallDiscount: 2, largeDiscount: 5, maxDiscount: 8, bulkQuantity: 50, bulkDiscount: 5, minimumMargin: 20, minimumProfit: 0, includedDrinks: 0 };
+  const defaults = { pricingVersion: 1, approved: true, truckPurchase: 42000, limoPurchase: 69000, truck: 1500, limo: 2000, premium: 1000, booth: 500, venue: 4000, fuel: 100, delivery: 500, returnJourney: 500, extraStop: 250, colourChange: 1000, colourRestore: 1000, smallDiscount: 2, largeDiscount: 5, maxDiscount: 8, bulkQuantity: 50, bulkDiscount: 5, minimumMargin: 20, minimumProfit: 0, includedDrinks: 0 };
+  function pricingSettings(saved = {}) {
+    // The owner requested a complete automatic price list. Legacy trial rules
+    // are replaced once; versioned owner overrides and saved quotes are retained.
+    return saved.pricingVersion === defaults.pricingVersion ? { ...defaults, ...saved } : { ...defaults };
+  }
   function unitCost(item, costing) {
     if (!costing?.prices) return null;
     const recipe = (costing.recipes || []).find(r => normalise(r.name) === normalise(item.name));
@@ -85,8 +90,9 @@
         if (v.journey === 'return') add('Return journey', s.returnJourney, 0, 'journey');
         if (Number(v.stops) > 0) add('Additional limo stops', s.extraStop, 0, 'journey', Number(v.stops));
         if (v.colourEnabled) {
-          const known = amount(v.colourCost) && amount(v.restoreCost);
-          const cost = known ? Number(v.colourCost) + Number(v.restoreCost) : null;
+          const automatic = !amount(v.colourCost) && !amount(v.restoreCost);
+          const known = automatic || (amount(v.colourCost) && amount(v.restoreCost));
+          const cost = known ? automatic ? Number(s.colourChange) + Number(s.colourRestore) : Number(v.colourCost) + Number(v.restoreCost) : null;
           add('Custom limo colour' + (v.colour ? ': ' + v.colour : '') + ' (includes restoration)', cost, cost, 'colour');
         }
       }
@@ -132,7 +138,7 @@
     const deposit = payment.mode === 'deposit' ? round(Math.min(total, payment.depositType === 'percent' ? total * Math.min(100, Number(payment.deposit) || 0) / 100 : Number(payment.deposit) || 0)) : total;
     return { includedItems: useIncluded && saving > 0 ? includedItems : [], lines, subtotal, costs, complete, costComplete, missing, costMissing, pending, saving, total, profit, minimum, offer: saving ? useIncluded ? includedCount + ' drinks included in package' : 'Automatic bundle / bulk saving' : 'Standard pricing', balance: round(Math.max(0, total - paid + refund)), paid, refund, deposit, damageDeposit: Math.max(0, Number(payment.damageDeposit) || 0), approved: !!s.approved, shortfall: complete && costComplete ? round(Math.max(0, minimum - total)) : null };
   }
-  const api = { round, amount, normalise, defaults, unitCost, wallTime, formatTime, intervals, conflicts, quote };
+  const api = { round, amount, normalise, defaults, pricingSettings, unitCost, wallTime, formatTime, intervals, conflicts, quote };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VUPackageEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
